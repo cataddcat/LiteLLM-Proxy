@@ -1,0 +1,101 @@
+model_list:
+  # 1. Groq — fastest cold-start, 100K TPD free tier
+  - model_name: hybrid-free-llama
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30
+    model_info:
+      id: groq-llama-3-3-70b
+
+  # 2. SambaNova — verified end-to-end (MiroFish 2026-05-07), no TPD cap
+  - model_name: hybrid-free-llama
+    litellm_params:
+      model: sambanova/Meta-Llama-3.3-70B-Instruct
+      api_key: os.environ/SAMBANOVA_API_KEY
+      rpm: 30
+    model_info:
+      id: sambanova-llama-3-3-70b
+
+  # 3. Cerebras — 1M tokens/day free; qwen-3-235b is best for JSON-heavy tasks
+  - model_name: hybrid-free-llama
+    litellm_params:
+      model: cerebras/qwen-3-235b-a22b-instruct-2507
+      api_key: os.environ/CEREBRAS_API_KEY
+      rpm: 30
+    model_info:
+      id: cerebras-qwen-3-235b
+
+  # 4. OpenRouter — 50 RPD free (1000 with $10+ credit); :free suffix model
+  - model_name: hybrid-free-llama
+    litellm_params:
+      model: openrouter/meta-llama/llama-3.3-70b-instruct:free
+      api_key: os.environ/OPENROUTER_API_KEY
+      rpm: 5
+    model_info:
+      id: openrouter-llama-3-3-70b-free
+
+  # 5. Gemini 2.5 Flash Lite — best free quota (15 RPM / 1000 RPD)
+  #    Per spec: use OpenAI-compat base URL (NOT native gemini/ provider).
+  #    Note trailing slash on api_base — required by AI Studio.
+  - model_name: hybrid-free-llama
+    litellm_params:
+      model: openai/gemini-2.5-flash-lite
+      api_base: https://generativelanguage.googleapis.com/v1beta/openai/
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 15
+    model_info:
+      id: gemini-2-5-flash-lite
+
+  # ─────────────────────────────────────────────────────────────────
+  # together-paid — PAID emergency fallback only. Auto-invoked by the
+  # router when all 5 hybrid-free-llama deployments are in cooldown.
+  # Pricing: ~$0.88/M in+out; $5 free credit ≈ 5.7M tokens (~1200 sim
+  # runs at MiroFish scale).
+  # ─────────────────────────────────────────────────────────────────
+  - model_name: together-paid
+    litellm_params:
+      model: together_ai/meta-llama/Llama-3.3-70B-Instruct-Turbo
+      api_key: os.environ/TOGETHER_API_KEY
+      rpm: 60
+    model_info:
+      id: together-llama-3-3-70b-turbo
+
+  # ─────────────────────────────────────────────────────────────────
+  # kaggle-local — unlimited but SLOW (~1-2 tok/s through Cloudflare
+  # tunnel). Self-hosted on Kaggle T4 via Ollama. Bulk only — DO NOT
+  # use for interactive tools (Continue.dev, Obsidian).
+  # URL rotates every Kaggle session restart — update KAGGLE_BASE_URL
+  # in .env when the tunnel changes.
+  # ─────────────────────────────────────────────────────────────────
+  - model_name: kaggle-local
+    litellm_params:
+      model: openai/llama3.1:8b
+      api_base: os.environ/KAGGLE_BASE_URL
+      api_key: os.environ/KAGGLE_API_KEY
+      rpm: 1000
+      timeout: 600  # generous — single call can take minutes
+    model_info:
+      id: kaggle-llama-3-1-8b
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 5
+  retry_after: 5
+  allowed_fails: 1
+  cooldown_time: 600
+  enable_pre_call_checks: true
+  fallbacks:
+    - hybrid-free-llama: [together-paid]   # cascade to PAID Together AI only when all 5 free are in cooldown
+  context_window_fallbacks:
+    - hybrid-free-llama: [together-paid]
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+  json_logs: false
+  request_timeout: 120
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: null
