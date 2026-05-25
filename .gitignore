@@ -1,5 +1,25 @@
-.venv/
+# Environments
 .env
+.env.*
+.venv/
+env/
+venv/
+
+# Python caches
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+.Python
+
+# Logs
 *.log
+proxy-test.log
+proxy-test-err.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Continue & LiteLLM specific (if any local temp files are created)
+litellm.log
