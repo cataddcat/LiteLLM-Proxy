@@ -1,4 +1,9 @@
 model_list:
+  # ════════════════════════════════════════════════════════════════
+  # Smart shuffle pool — used by Continue.dev and any simple client
+  # that wants auto-failover across the 5 free providers.
+  # ════════════════════════════════════════════════════════════════
+
   # 1. Groq — fastest cold-start, 100K TPD free tier
   - model_name: hybrid-free-llama
     litellm_params:
@@ -8,7 +13,7 @@ model_list:
     model_info:
       id: groq-llama-3-3-70b
 
-  # 2. SambaNova — verified end-to-end (MiroFish 2026-05-07), no TPD cap
+  # 2. SambaNova — verified end-to-end, no TPD cap
   - model_name: hybrid-free-llama
     litellm_params:
       model: sambanova/Meta-Llama-3.3-70B-Instruct
@@ -47,12 +52,11 @@ model_list:
     model_info:
       id: gemini-2-5-flash-lite
 
-  # ─────────────────────────────────────────────────────────────────
-  # together-paid — PAID emergency fallback only. Auto-invoked by the
-  # router when all 5 hybrid-free-llama deployments are in cooldown.
-  # Pricing: ~$0.88/M in+out; $5 free credit ≈ 5.7M tokens (~1200 sim
-  # runs at MiroFish scale).
-  # ─────────────────────────────────────────────────────────────────
+  # ────────────────────────────────────────────────────────────────
+  # together-paid — PAID emergency fallback only. Auto-invoked by
+  # the router when all 5 hybrid-free-llama deployments fail.
+  # Pricing: ~$0.88/M in+out; $5 free credit ≈ 5.7M tokens.
+  # ────────────────────────────────────────────────────────────────
   - model_name: together-paid
     litellm_params:
       model: together_ai/meta-llama/Llama-3.3-70B-Instruct-Turbo
@@ -61,32 +65,188 @@ model_list:
     model_info:
       id: together-llama-3-3-70b-turbo
 
-  # ─────────────────────────────────────────────────────────────────
-  # kaggle-local — unlimited but SLOW (~1-2 tok/s through Cloudflare
-  # tunnel). Self-hosted on Kaggle T4 via Ollama. Bulk only — DO NOT
-  # use for interactive tools (Continue.dev, Obsidian).
-  # URL rotates every Kaggle session restart — update KAGGLE_BASE_URL
-  # in .env when the tunnel changes.
-  # ─────────────────────────────────────────────────────────────────
+  # ────────────────────────────────────────────────────────────────
+  # kaggle-local — unlimited but SLOW (~1-2 tok/s through tunnel).
+  # Self-hosted on Kaggle T4 via Ollama. Bulk only — DO NOT use for
+  # interactive tools. URL rotates every Kaggle session restart.
+  # ────────────────────────────────────────────────────────────────
   - model_name: kaggle-local
     litellm_params:
       model: openai/llama3.1:8b
       api_base: os.environ/KAGGLE_BASE_URL
       api_key: os.environ/KAGGLE_API_KEY
       rpm: 1000
-      timeout: 600  # generous — single call can take minutes
+      timeout: 600
     model_info:
       id: kaggle-llama-3-1-8b
 
+  # ════════════════════════════════════════════════════════════════
+  # Per-provider aliases — 1 alias = 1 provider, no shuffle/fallback.
+  # Designed for clients that do their own routing (e.g. MiroFish
+  # pool router with light/heavy pools + cooldown tracking).
+  # ════════════════════════════════════════════════════════════════
+
+  # ── Free tier (Llama 3.3 70B class) ─────────────────────────────
+  - model_name: groq-llama-70b
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+    model_info:
+      id: alias-groq-llama-70b
+      tier: free
+
+  - model_name: sambanova-llama-70b
+    litellm_params:
+      model: sambanova/Meta-Llama-3.3-70B-Instruct
+      api_key: os.environ/SAMBANOVA_API_KEY
+    model_info:
+      id: alias-sambanova-llama-70b
+      tier: free
+
+  # Cerebras uses qwen-3-235b (verified working in hybrid-free-llama).
+  # Their llama-3.3-70b id was not accessible on the current API key.
+  - model_name: cerebras-llama-70b
+    litellm_params:
+      model: cerebras/qwen-3-235b-a22b-instruct-2507
+      api_key: os.environ/CEREBRAS_API_KEY
+    model_info:
+      id: alias-cerebras-qwen-3-235b
+      tier: free
+
+  - model_name: openrouter-llama-70b
+    litellm_params:
+      model: openrouter/meta-llama/llama-3.3-70b-instruct:free
+      api_key: os.environ/OPENROUTER_API_KEY
+      timeout: 60   # free tier sometimes slow to first-token
+    model_info:
+      id: alias-openrouter-llama-70b
+      tier: free
+
+  # Use OpenAI-compat path (verified working in hybrid-free-llama).
+  - model_name: gemini-flash
+    litellm_params:
+      model: openai/gemini-2.5-flash-lite
+      api_base: https://generativelanguage.googleapis.com/v1beta/openai/
+      api_key: os.environ/GEMINI_API_KEY
+      timeout: 60
+    model_info:
+      id: alias-gemini-2-5-flash-lite
+      tier: free
+
+  # GitHub Models — OpenAI-compat against the new models.github.ai endpoint.
+  # The `openai/openai/gpt-4o-mini` form forces the wire model id to be
+  # `openai/gpt-4o-mini` (with publisher prefix), which is what the
+  # GitHub catalog expects. This mirrors the pattern that worked when
+  # MiroFish called GitHub Models directly via the OpenAI SDK.
+  - model_name: github-gpt4o-mini
+    litellm_params:
+      model: openai/openai/gpt-4o-mini
+      api_base: https://models.github.ai/inference
+      api_key: os.environ/GITHUB_API_KEY
+    model_info:
+      id: alias-github-gpt4o-mini
+      tier: free
+
+  # ── Paid (emergency fallback when free exhausted) ──────────────
+  - model_name: together-llama-70b
+    litellm_params:
+      model: together_ai/meta-llama/Llama-3.3-70B-Instruct-Turbo
+      api_key: os.environ/TOGETHER_API_KEY
+    model_info:
+      id: alias-together-llama-70b
+      tier: paid
+
+  # ── Bulk self-hosted (slow but unlimited) ──────────────────────
+  # tier MUST be 'free' or 'paid' per LiteLLM ModelInfo schema —
+  # 'bulk' fails pydantic validation. Kaggle is self-hosted/no charge
+  # so 'free' is the closest fit.
+  - model_name: kaggle-llama
+    litellm_params:
+      model: openai/llama3.1:8b
+      api_base: os.environ/KAGGLE_BASE_URL
+      api_key: os.environ/KAGGLE_API_KEY
+      timeout: 600
+    model_info:
+      id: alias-kaggle-llama
+      tier: free
+
+  # ════════════════════════════════════════════════════════════════
+  # Experimental — verify each before adding to MiroFish pool string
+  # ════════════════════════════════════════════════════════════════
+
+  # Cohere — use version-specific model id; bare 'command-r-plus' was
+  # rejected by the chat endpoint on 2026-05-25.
+  - model_name: cohere-cmd-r-plus
+    litellm_params:
+      model: cohere/command-r-plus-08-2024
+      api_key: os.environ/COHERE_API_KEY
+    model_info:
+      id: alias-cohere-cmd-r-plus-08-2024
+      tier: paid
+      status: experimental
+
+  - model_name: mistral-small
+    litellm_params:
+      model: mistral/mistral-small-latest
+      api_key: os.environ/MISTRAL_API_KEY
+    model_info:
+      id: alias-mistral-small
+      tier: paid
+      status: experimental
+
+  - model_name: deepseek-coder
+    litellm_params:
+      model: deepseek/deepseek-coder
+      api_key: os.environ/DEEPSEEK_API_KEY
+    model_info:
+      id: alias-deepseek-coder
+      tier: paid
+      status: experimental
+
+  # ════════════════════════════════════════════════════════════════
+  # Continue (VS Code) — autocomplete + embeddings
+  # ════════════════════════════════════════════════════════════════
+
+  # Codestral has a dedicated /v1/fim/completions endpoint that Continue
+  # uses for tab-autocomplete. Free quota on Mistral La Plateforme is
+  # ~1 RPS / 500K tokens/month; billed beyond.
+  - model_name: codestral-fim
+    litellm_params:
+      model: mistral/codestral-latest
+      api_key: os.environ/MISTRAL_API_KEY
+    model_info:
+      id: alias-codestral-fim
+      tier: paid
+
+  # Gemini text-embedding-004 via OpenAI-compat. 768-dim, multilingual
+  # (Thai supported), free 1500 RPD. Used by Continue's embeddingsProvider.
+  - model_name: gemini-embed
+    litellm_params:
+      model: openai/text-embedding-004
+      api_base: https://generativelanguage.googleapis.com/v1beta/openai/
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      id: alias-gemini-text-embedding-004
+      mode: embedding
+      tier: free
+
 router_settings:
   routing_strategy: simple-shuffle
-  num_retries: 5
+  num_retries: 2          # fail faster, let caller retry
   retry_after: 5
-  allowed_fails: 1
-  cooldown_time: 600
-  enable_pre_call_checks: true
+  # allowed_fails raised from 1 → 100 so a single 429 doesn't lock out
+  # a single-deployment alias (e.g. user picks 'groq-llama-70b' directly
+  # in Continue/Roo Code; Groq's rate limit is per-minute and shouldn't
+  # kick the whole alias out for 600s). The shuffle pool (hybrid-free-llama)
+  # still benefits because simple-shuffle picks deployments randomly.
+  allowed_fails: 100
+  cooldown_time: 60       # if cooldown ever triggers, recover fast
+  # Pre-call checks proactively block calls to a "cooled" deployment.
+  # For single-deployment aliases, that means total lockout. Disable so
+  # clients can retry immediately after a 429.
+  enable_pre_call_checks: false
   fallbacks:
-    - hybrid-free-llama: [together-paid]   # cascade to PAID Together AI only when all 5 free are in cooldown
+    - hybrid-free-llama: [together-paid]
   context_window_fallbacks:
     - hybrid-free-llama: [together-paid]
 
